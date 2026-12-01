@@ -58,7 +58,7 @@
 
   <section id="noteView">
     <textarea id="note" placeholder="e.g. Ring the dentist tomorrow morning" autofocus></textarea>
-    <p class="hint">The first line becomes the note's title. Goes to Inbox in your Uni vault, and tomorrow's briefing picks it up.</p>
+    <p class="hint">Saved to Inbox in your Uni vault as a note named with today's date and time. Tomorrow's briefing picks it up.</p>
     <button class="primary" id="save" type="button">Add to Inbox</button>
     <p id="status" role="status"></p>
     <h2 id="recentHead" hidden>Added from this device</h2>
@@ -135,14 +135,14 @@ async function gh(url, s, opts = {}) {
   });
 }
 
-// Create the note; if the name is taken, add the time, then a counter.
+// Note name is the date and time it was written (e.g. "2026-12-01 13.45"); the text is the body.
 async function upload(item) {
   const s = settings();
   if (!s.token) throw new Error("Add your GitHub token in Settings first.");
-  const base = titleFrom(item.text);
-  const stamp = new Date(item.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }).replace(":", ".");
-  const names = [base, `${base} (${stamp})`, `${base} (${stamp}) 2`, `${base} (${stamp}) 3`];
-  const body = item.text.trim() === base ? "" : item.text.trim() + "\n";
+  const d = new Date(item.at), pad = (n) => String(n).padStart(2, "0");
+  const base = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}`;
+  const names = [base, `${base} 2`, `${base} 3`, `${base} 4`];
+  const body = item.text.trim() + "\n";
   for (const name of names) {
     const r = await gh(apiPath(s, name), s, {
       method: "PUT",
@@ -157,9 +157,9 @@ async function upload(item) {
   throw new Error("A note with that title already exists several times.");
 }
 
-function remember(name) {
+function remember(item) {
   const recent = store.get("recent", []);
-  recent.unshift({ name, at: Date.now() });
+  recent.unshift({ name: titleFrom(item.text), at: item.at });
   store.set("recent", recent.slice(0, 5));
   renderRecent();
 }
@@ -184,7 +184,7 @@ async function flushQueue() {
   if (!queue.length) return;
   const left = [];
   for (const item of queue) {
-    try { remember(await upload(item)); } catch { left.push(item); }
+    try { await upload(item); remember(item); } catch { left.push(item); }
   }
   store.set("queue", left);
   if (!left.length) setStatus(`Sent ${queue.length} saved note${queue.length > 1 ? "s" : ""}.`, "ok");
@@ -197,10 +197,10 @@ $("save").addEventListener("click", async () => {
   $("save").disabled = true;
   setStatus("Adding…");
   try {
-    const name = await upload(item);
+    await upload(item);
     $("note").value = "";
-    remember(name);
-    setStatus(`Added “${name}” to Inbox.`, "ok");
+    remember(item);
+    setStatus(`Added “${titleFrom(item.text)}” to Inbox.`, "ok");
   } catch (err) {
     if (err instanceof TypeError) { // network failure
       store.set("queue", [...store.get("queue", []), item]);
