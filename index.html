@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quick note</title>
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Note">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1e293b">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+  :root {
+    --bg: #f8fafc; --card: #fff; --text: #0f172a; --muted: #64748b;
+    --line: #e2e8f0; --accent: #1e293b; --accent-text: #fff; --ok: #15803d; --err: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b1120; --card: #111827; --text: #e5e7eb; --muted: #94a3b8;
+            --line: #1f2937; --accent: #facc15; --accent-text: #111827; --ok: #4ade80; --err: #f87171; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 560px; margin: 0 auto;
+    padding: calc(env(safe-area-inset-top) + 20px) 18px calc(env(safe-area-inset-bottom) + 24px); }
+  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
+  h1 { font-size: 22px; margin: 0; }
+  .link { background: none; border: 0; color: var(--muted); font: inherit; font-size: 15px; padding: 6px 0; cursor: pointer; }
+  textarea { width: 100%; min-height: 34vh; resize: vertical; padding: 14px; border-radius: 14px;
+    border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; }
+  textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .hint { color: var(--muted); font-size: 14px; margin: 8px 2px 16px; }
+  .primary { width: 100%; padding: 15px; border: 0; border-radius: 14px; background: var(--accent);
+    color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer; }
+  .primary:disabled { opacity: .5; }
+  #status { min-height: 1.4em; margin: 12px 2px; font-size: 15px; }
+  #status.ok { color: var(--ok); } #status.err { color: var(--err); }
+  h2 { font-size: 14px; color: var(--muted); font-weight: 600; text-transform: uppercase;
+    letter-spacing: .04em; margin: 22px 2px 6px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 9px 2px; border-bottom: 1px solid var(--line); font-size: 15px; }
+  li small { color: var(--muted); display: block; }
+  label { display: block; font-size: 14px; color: var(--muted); margin: 14px 2px 6px; }
+  input { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); font: inherit; font-size: 16px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Quick note</h1>
+    <button class="link" id="settingsBtn" type="button">Settings</button>
+  </header>
+
+  <section id="noteView">
+    <textarea id="note" placeholder="e.g. Ring the dentist tomorrow morning" autofocus></textarea>
+    <p class="hint">The first line becomes the note's title. Goes to Inbox in your Uni vault, and tomorrow's briefing picks it up.</p>
+    <button class="primary" id="save" type="button">Add to Inbox</button>
+    <p id="status" role="status"></p>
+    <h2 id="recentHead" hidden>Added from this device</h2>
+    <ul id="recent"></ul>
+  </section>
+
+  <section id="settingsView" hidden>
+    <p class="hint">Saved only on this device. On iPhone, set this up after adding the page to your home screen, because the home-screen app keeps its own storage.</p>
+    <label for="repo">GitHub repository</label>
+    <input id="repo" autocomplete="off" autocapitalize="off" spellcheck="false" value="tomdorr/Uni">
+    <label for="folder">Folder</label>
+    <input id="folder" autocomplete="off" autocapitalize="off" spellcheck="false" value="Inbox">
+    <label for="token">GitHub token (fine-grained, Contents: read and write, this repo only)</label>
+    <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…">
+    <p></p>
+    <button class="primary" id="saveSettings" type="button">Save settings</button>
+    <p id="settingsStatus" role="status"></p>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const store = {
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem("qn." + k)) ?? d; } catch { return d; } },
+  set: (k, v) => localStorage.setItem("qn." + k, JSON.stringify(v)),
+};
+
+function settings() {
+  return { repo: store.get("repo", "tomdorr/Uni"), folder: store.get("folder", "Inbox"), token: store.get("token", "") };
+}
+
+function show(view) {
+  $("noteView").hidden = view !== "note";
+  $("settingsView").hidden = view !== "settings";
+  $("settingsBtn").textContent = view === "note" ? "Settings" : "Back";
+  if (view === "settings") {
+    const s = settings();
+    $("repo").value = s.repo; $("folder").value = s.folder; $("token").value = s.token;
+  } else {
+    $("note").focus();
+  }
+}
+
+function setStatus(text, kind = "") {
+  $("status").textContent = text;
+  $("status").className = kind;
+}
+
+// Title from the first line, safe for Obsidian and GitHub paths.
+function titleFrom(text) {
+  const first = text.split("\n").find((l) => l.trim()) || "Note";
+  let t = first.replace(/[\\/:*?"<>|#^\[\]]/g, " ").replace(/\s+/g, " ").trim();
+  if (t.length > 60) t = t.slice(0, 60).replace(/\s+\S*$/, "") || t.slice(0, 60);
+  return t.replace(/^\.+/, "") || "Note";
+}
+
+function b64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  bytes.forEach((b) => (bin += String.fromCharCode(b)));
+  return btoa(bin);
+}
+
+function apiPath(s, name) {
+  const parts = [...s.folder.split("/").filter(Boolean), name + ".md"];
+  return `https://api.github.com/repos/${s.repo}/contents/` + parts.map(encodeURIComponent).join("/");
+}
+
+async function gh(url, s, opts = {}) {
+  return fetch(url, {
+    ...opts,
+    headers: { Authorization: `Bearer ${s.token}`, Accept: "application/vnd.github+json",
+               "X-GitHub-Api-Version": "2022-11-28", ...(opts.headers || {}) },
+  });
+}
+
+// Create the note; if the name is taken, add the time, then a counter.
+async function upload(item) {
+  const s = settings();
+  if (!s.token) throw new Error("Add your GitHub token in Settings first.");
+  const base = titleFrom(item.text);
+  const stamp = new Date(item.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }).replace(":", ".");
+  const names = [base, `${base} (${stamp})`, `${base} (${stamp}) 2`, `${base} (${stamp}) 3`];
+  const body = item.text.trim() === base ? "" : item.text.trim() + "\n";
+  for (const name of names) {
+    const r = await gh(apiPath(s, name), s, {
+      method: "PUT",
+      body: JSON.stringify({ message: `inbox: ${name}`, content: b64(body) }),
+    });
+    if (r.ok) return name;
+    if (r.status === 422) continue; // already exists
+    if (r.status === 401) throw new Error("GitHub rejected the token. Check it in Settings.");
+    if (r.status === 403 || r.status === 404) throw new Error("The token can't write to that repository. It needs Contents: read and write.");
+    throw new Error(`GitHub error ${r.status}.`);
+  }
+  throw new Error("A note with that title already exists several times.");
+}
+
+function remember(name) {
+  const recent = store.get("recent", []);
+  recent.unshift({ name, at: Date.now() });
+  store.set("recent", recent.slice(0, 5));
+  renderRecent();
+}
+
+function renderRecent() {
+  const recent = store.get("recent", []);
+  $("recentHead").hidden = !recent.length;
+  $("recent").innerHTML = "";
+  for (const r of recent) {
+    const li = document.createElement("li");
+    li.textContent = r.name;
+    const small = document.createElement("small");
+    small.textContent = new Date(r.at).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    li.appendChild(small);
+    $("recent").appendChild(li);
+  }
+}
+
+// Notes that couldn't be sent (no signal) wait here and are retried.
+async function flushQueue() {
+  const queue = store.get("queue", []);
+  if (!queue.length) return;
+  const left = [];
+  for (const item of queue) {
+    try { remember(await upload(item)); } catch { left.push(item); }
+  }
+  store.set("queue", left);
+  if (!left.length) setStatus(`Sent ${queue.length} saved note${queue.length > 1 ? "s" : ""}.`, "ok");
+}
+
+$("save").addEventListener("click", async () => {
+  const text = $("note").value;
+  if (!text.trim()) { $("note").focus(); return; }
+  const item = { text, at: Date.now() };
+  $("save").disabled = true;
+  setStatus("Adding…");
+  try {
+    const name = await upload(item);
+    $("note").value = "";
+    remember(name);
+    setStatus(`Added “${name}” to Inbox.`, "ok");
+  } catch (err) {
+    if (err instanceof TypeError) { // network failure
+      store.set("queue", [...store.get("queue", []), item]);
+      $("note").value = "";
+      setStatus("No connection. Saved on this device; it'll send next time you open this.", "err");
+    } else {
+      setStatus(err.message, "err");
+    }
+  } finally {
+    $("save").disabled = false;
+  }
+});
+
+$("note").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("save").click();
+});
+
+$("settingsBtn").addEventListener("click", () => show($("noteView").hidden ? "note" : "settings"));
+
+$("saveSettings").addEventListener("click", async () => {
+  const s = { repo: $("repo").value.trim(), folder: $("folder").value.trim().replace(/^\/+|\/+$/g, ""), token: $("token").value.trim() };
+  $("settingsStatus").textContent = "Checking…";
+  try {
+    const r = await gh(`https://api.github.com/repos/${s.repo}`, s);
+    const j = r.ok ? await r.json() : null;
+    if (!j || !j.permissions || !j.permissions.push) throw new Error();
+    store.set("repo", s.repo); store.set("folder", s.folder); store.set("token", s.token);
+    $("settingsStatus").textContent = "Saved. The token can write to " + s.repo + ".";
+    setTimeout(() => show("note"), 800);
+  } catch {
+    $("settingsStatus").textContent = "That token can't write to " + s.repo + ". Nothing was saved.";
+  }
+});
+
+window.addEventListener("online", flushQueue);
+renderRecent();
+show(settings().token ? "note" : "settings");
+flushQueue();
+</script>
+</body>
+</html>
